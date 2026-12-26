@@ -8,7 +8,7 @@ import { CodeView, STAGES, StatusBadge, VerdictBar } from './Views'
 import type { WaveRequest } from './Waveform'
 
 /**
- * Generation loop — Hermes proposes, the gate decides (adapted from hls-rtl Improve).
+ * Generation loop — Claude Code proposes, the gate decides (adapted from hls-rtl Improve).
  *
  * Every attempt is shown, including the rejected ones and the evidence that was fed
  * back: a loop that only reports its successes teaches nothing about whether it works.
@@ -45,12 +45,12 @@ function RtlGenerate({ health, onRunsChanged, onWave }: { health: Health | null;
   const loadRuns = useCallback(() => api.generateRuns().then((r) => setRuns(r.filter((x) => x.kind !== 'testbench'))).catch(() => setRuns([])), [])
   useEffect(() => { void loadRuns() }, [loadRuns])
 
-  const ready = !!health?.hermes.model_available
+  const ready = !!health?.claude_code.available
 
   async function start() {
     setBusy(true); setRun(null); setCode(null)
     log.cmd(`generate.py --module ${module} --max-iters ${iters}`)
-    log.banner('generate', `hermes ${health?.hermes_model ?? ''}`, module)
+    log.banner('generate', `claude ${configuredModel(health)}`, module)
     const t0 = performance.now()
     try {
       const job = await api.generate(module, iters)
@@ -104,14 +104,12 @@ function RtlGenerate({ health, onRunsChanged, onWave }: { health: Health | null;
     <div className="view-scroll">
       <div className="panel">
         <div className="panel-head">
-          <h2>{t('Generation loop (Hermes)')}</h2>
-          <span className={`pill ${ready ? 'pill-ok' : 'pill-warn'}`}>
-            {ready ? `${health?.hermes.model} → ${health?.hermes_model}` : health?.hermes.error ?? 'hermes not ready'}
-          </span>
+          <h2>{t('Generation loop (Claude Code)')}</h2>
+          <CliPill health={health} />
         </div>
         <p className="muted small">
           <code>pipeline/generate.py</code>: requirements + port contract only (never the committed
-          implementation) → Hermes → <code>gate.prove</code>. On REJECTED the gate's failure evidence and the
+          implementation) → Claude Code → <code>gate.prove</code>. On REJECTED the gate's failure evidence and the
           rejected code go back for repair, up to the iteration budget. Candidates are never applied automatically.
         </p>
         <div className="gen-controls">
@@ -129,7 +127,7 @@ function RtlGenerate({ health, onRunsChanged, onWave }: { health: Health | null;
             {t('Prompt sent to the model')}
           </button>
         </div>
-        {busy && <Busy label={`hermes → gate (${module})`} sec={sec} hint="LLM call + ~5 s gate per iteration" />}
+        {busy && <Busy label={`claude → gate (${module})`} sec={sec} hint="LLM call + ~5 s gate per iteration" />}
         {prompt && !busy && (
           <details className="gen-prompt" open>
             <summary className="muted small">{t('Prompt sent to the model')} ({prompt.length} chars)</summary>
@@ -142,7 +140,7 @@ function RtlGenerate({ health, onRunsChanged, onWave }: { health: Health | null;
         <div className="panel">
           <div className="panel-head">
             <h2>{t('Attempts')} — {run.module}</h2>
-            <span className="muted small mono">{run.run_id} · {run.model}</span>
+            <span className="muted small mono">{run.run_id} · {producedBy(run)}</span>
           </div>
           <VerdictBar verdict={run.outcome === 'PROVEN' ? 'PROVEN' : run.outcome === 'ERRORED' ? 'ERRORED' : 'INCONCLUSIVE'}
             extra={`${run.outcome} · ${run.iterations}/${run.max_iters} iterations${run.equivalent_to_baseline ? ' · logically ≡ committed RTL' : run.outcome === 'PROVEN' ? ' · differs from committed RTL' : ''}`} />
@@ -187,7 +185,7 @@ function RtlGenerate({ health, onRunsChanged, onWave }: { health: Health | null;
         {runs.length === 0 ? <p className="muted small">No generation runs archived in runs/.</p> : (
           <div className="table-wrap">
             <table className="grid">
-              <thead><tr><th>run</th><th>module</th><th>outcome</th><th className="num">iters</th><th>≡ baseline</th><th>model</th></tr></thead>
+              <thead><tr><th>run</th><th>module</th><th>outcome</th><th className="num">iters</th><th>≡ baseline</th><th>generator · model</th></tr></thead>
               <tbody>
                 {runs.map((r) => (
                   <tr key={r.file} className="row-pick" onClick={() => void open(r.file)}>
@@ -196,7 +194,7 @@ function RtlGenerate({ health, onRunsChanged, onWave }: { health: Health | null;
                     <td><span className={`badge badge-${r.outcome === 'PROVEN' && r.regate !== 'REJECTED' ? 'pass' : 'fail'}`}>{r.outcome}{r.regate === 'REJECTED' ? ' → REJECTED' : ''}</span></td>
                     <td className="num">{r.iterations}</td>
                     <td className="muted small">{r.equivalent_to_baseline == null ? '—' : r.equivalent_to_baseline ? 'yes' : 'no'}</td>
-                    <td className="muted small">{r.model}</td>
+                    <td className="muted small">{producedBy(r)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -219,7 +217,7 @@ function TbGenerate({ health, onRunsChanged, onWave }: { health: Health | null; 
   const [run, setRun] = useState<TbRun | null>(null)
   const [code, setCode] = useState<{ path: string; source: string } | null>(null)
   const [prompt, setPrompt] = useState<string | null>(null)
-  const ready = !!health?.hermes.model_available
+  const ready = !!health?.claude_code.available
 
   const loadRuns = useCallback(() => api.generateRuns().then((r) => setRuns(r.filter((x) => x.kind === 'testbench'))).catch(() => setRuns([])), [])
   useEffect(() => { void loadRuns() }, [loadRuns])
@@ -231,7 +229,7 @@ function TbGenerate({ health, onRunsChanged, onWave }: { health: Health | null; 
   async function start() {
     setBusy(true); setRun(null); setCode(null)
     log.cmd(`generate_tb.py --module ${module} --max-iters ${iters} --min-kill ${minKill}`)
-    log.banner('generate-tb', `hermes ${health?.hermes_model ?? ''} + iverilog`, module)
+    log.banner('generate-tb', `claude ${configuredModel(health)} + iverilog`, module)
     const t0 = performance.now()
     try {
       const job = await api.generateTb(module, iters, minKill)
@@ -270,8 +268,8 @@ function TbGenerate({ health, onRunsChanged, onWave }: { health: Health | null; 
     <div className="view-scroll">
       <div className="panel">
         <div className="panel-head">
-          <h2>Testbench generation (Hermes)</h2>
-          <span className={`pill ${ready ? 'pill-ok' : 'pill-warn'}`}>{ready ? health?.hermes_model : 'hermes not ready'}</span>
+          <h2>Testbench generation (Claude Code)</h2>
+          <CliPill health={health} />
         </div>
         <p className="muted small">
           <code>pipeline/generate_tb.py</code>: the model writes a self-checking testbench with its <b>own</b> reference
@@ -296,7 +294,7 @@ function TbGenerate({ health, onRunsChanged, onWave }: { health: Health | null; 
           <button className="btn-run" onClick={start} disabled={busy || !ready}>{busy ? '■ generating…' : '▶ Generate & judge'}</button>
           <button className="tb-btn" onClick={() => api.generatePrompt(module).then((p) => setPrompt(p.tb_prompt))}>Prompt</button>
         </div>
-        {busy && <Busy label={`hermes → iverilog (${module})`} sec={sec} hint="LLM call + soundness run + mutant sweep" />}
+        {busy && <Busy label={`claude → iverilog (${module})`} sec={sec} hint="LLM call + soundness run + mutant sweep" />}
         {prompt && !busy && (
           <details className="gen-prompt" open>
             <summary className="muted small">testbench prompt ({prompt.length} chars)</summary>
@@ -307,7 +305,7 @@ function TbGenerate({ health, onRunsChanged, onWave }: { health: Health | null; 
 
       {run && (
         <div className="panel">
-          <div className="panel-head"><h2>Attempts — {run.module}</h2><span className="muted small mono">{run.run_id} · {run.model}</span></div>
+          <div className="panel-head"><h2>Attempts — {run.module}</h2><span className="muted small mono">{run.run_id} · {producedBy(run)}</span></div>
           <VerdictBar verdict={verdictOf(run.outcome)}
             extra={`${run.outcome} · ${run.iterations}/${run.max_iters} iterations${run.kill_pct != null ? ` · kill ${run.kill_pct}% (min ${run.min_kill_pct}%)` : ''}`} />
           <div className="attempts">
@@ -354,7 +352,7 @@ function TbGenerate({ health, onRunsChanged, onWave }: { health: Health | null; 
         {runs.length === 0 ? <p className="muted small">No testbench generation runs archived.</p> : (
           <div className="table-wrap">
             <table className="grid">
-              <thead><tr><th>run</th><th>module</th><th>outcome</th><th className="num">iters</th><th className="num">kill %</th><th>model</th></tr></thead>
+              <thead><tr><th>run</th><th>module</th><th>outcome</th><th className="num">iters</th><th className="num">kill %</th><th>generator · model</th></tr></thead>
               <tbody>
                 {runs.map((r) => (
                   <tr key={r.file} className="row-pick" onClick={() => void open(r.file)}>
@@ -363,7 +361,7 @@ function TbGenerate({ health, onRunsChanged, onWave }: { health: Health | null; 
                     <td><span className={`badge badge-${r.outcome === ('ACCEPTED' as string) ? 'pass' : 'fail'}`}>{r.outcome}</span></td>
                     <td className="num">{r.iterations}</td>
                     <td className="num">{r.kill_pct ?? '—'}</td>
-                    <td className="muted small">{r.model}</td>
+                    <td className="muted small">{producedBy(r)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -373,6 +371,18 @@ function TbGenerate({ health, onRunsChanged, onWave }: { health: Health | null; 
       </div>
     </div>
   )
+}
+
+const configuredModel = (health: Health | null) => health?.claude_code.model ?? 'CLI default model'
+
+/** Archives without a generator predate Claude Code: Hermes produced them. */
+const producedBy = (r: { generator?: string; model: string | null }) => `${r.generator ?? 'hermes'} · ${r.model ?? '—'}`
+
+function CliPill({ health }: { health: Health | null }) {
+  const cli = health?.claude_code
+  return cli?.available
+    ? <span className="pill pill-ok" title="executable found; login is not checked">{cli.command} · {configuredModel(health)}</span>
+    : <span className="pill pill-warn">{cli?.error ?? 'claude CLI not found'}</span>
 }
 
 /** The gate test to trace for a candidate: L1 test of its own module (the gate's

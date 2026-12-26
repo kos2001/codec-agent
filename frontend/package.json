@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Workbench for the codec-agent spec-to-RTL flow: sign-off gate, oracle checks, mutation coverage and Hermes generation loop.",
+  "description": "Workbench for the codec-agent spec-to-RTL flow: sign-off gate, oracle checks, mutation coverage and Claude Code generation loop.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",

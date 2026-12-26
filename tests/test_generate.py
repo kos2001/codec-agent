@@ -1,4 +1,4 @@
-"""L0: the generation loop's deterministic parts (no Hermes server needed)."""
+"""L0: the generation loop's deterministic parts (no LLM needed)."""
 import json
 import re
 import sys
@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import gate  # noqa: E402
 import generate as gen  # noqa: E402
-import hermes_client  # noqa: E402
 
 
 @pytest.mark.parametrize("module", gate.MODULES)
@@ -61,22 +60,8 @@ def test_repair_prompt_includes_evidence_and_previous_code():
     assert "REJECTED BY THE SIGN-OFF GATE" in p
 
 
-def test_client_never_reads_a_key_from_committed_files():
-    """The API key lives only in the git-ignored .env or the environment."""
-    tracked = (ROOT / ".gitignore").read_text()
-    assert re.search(r"^\.env$", tracked, re.M)
-    src = (ROOT / "pipeline" / "hermes_client.py").read_text()
-    assert not re.search(r"hak-codec-[0-9a-f]{8,}", src)
-
-
-def test_chat_reports_upstream_agent_failure_as_error(monkeypatch):
-    """hermes returns upstream failures as HTTP 200 with finish_reason=error (seen: 429 quota)."""
-    c = hermes_client.HermesClient(hermes_client.Settings("http://x", "k", "codec-agent", 5))
-    failed = {"choices": [{"message": {"content": "API call failed"}, "finish_reason": "error"}],
-              "hermes": {"failed": True, "error": "HTTP 400: bad request"}}
-    monkeypatch.setattr(c, "_request", lambda *a, **k: failed)
-    with pytest.raises(hermes_client.HermesError, match="agent error"):
-        c.chat("hi", retries=1)
+def test_dotenv_is_never_committed():
+    assert re.search(r"^\.env$", (ROOT / ".gitignore").read_text(), re.M)
 
 
 def test_generation_run_archives_have_a_known_outcome():

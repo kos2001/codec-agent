@@ -26,14 +26,14 @@ generated/g711/tb/           tb_g711.sv + run_all.sh (iverilog, 4-state)
 generated/g711/formal/       g711_props.sv + g711.sby (SymbiYosys, z3)
 pipeline/gate.py             the gate: lint → synthesize → simulate → formal (+ equiv, info)
 pipeline/mutate.py           mutation campaign through the gate
-pipeline/generate.py         Hermes generation loop: prompt → gate → evidence → repair (PROVEN/EXHAUSTED/ERRORED)
-pipeline/hermes_client.py    stdlib client for the codecagent Hermes API server (.env: HERMES_*)
-pipeline/generate_tb.py      Hermes writes a self-checking testbench; judged for soundness (PASS on PROVEN RTL)
+pipeline/generate.py         Claude Code generation loop: prompt → gate → evidence → repair (PROVEN/EXHAUSTED/ERRORED)
+pipeline/claude_code.py      stdlib client for `claude -p`
+pipeline/llm.py              its configuration (.env: CLAUDE_CODE_*), role prompt, run provenance
+pipeline/generate_tb.py      Claude Code writes a self-checking testbench; judged for soundness (PASS on PROVEN RTL)
                              and sensitivity (mutant kill rate): ACCEPTED/WEAK/EXHAUSTED/ERRORED
 pipeline/waves.py            trace any testbench run into build/waves/*.vcd (window by clock edges) + VCD→JSON
 api/server.py                FastAPI workbench backend (strips /api, serves frontend/dist)
 frontend/                    React 19 + Vite workbench, adapted from hls-rtl's EDA-style UI
-scripts/hermes_server.sh     start|stop|status the Hermes API server (profile codecagent, :8659)
 scripts/workbench.sh         build + serve the workbench on :8013 (--dev: Vite on :5175)
 specs/g711/                  G.711 (11/88) PDF + extracted text (tables are images, see rules)
 tests/                       L0 pytest: oracle vs STL, oracle vs PDF tables
@@ -55,26 +55,26 @@ python3 pipeline/gate.py --rtl-dir <candidate_dir> --no-stop
 python3 pipeline/mutate.py --preview   # mutant set without running
 python3 pipeline/mutate.py -j 8        # full campaign (~3 min)
 
-scripts/hermes_server.sh start          # Hermes API server, profile codecagent, 127.0.0.1:8659
-python3 pipeline/generate.py --health  # authenticated check: key works, model listed
+python3 pipeline/generate.py --health  # the claude executable exists; does not test the login
 python3 pipeline/generate.py --module g711_ulaw_enc --max-iters 3
 python3 pipeline/generate_tb.py --module g711_ulaw_enc          # or --check <tb.sv> (no LLM)
 python3 pipeline/waves.py --test L1_ulaw_enc [--rtl-dir <cand>] # or --tb <tb.sv> --module <m>
 scripts/workbench.sh                   # http://127.0.0.1:8013
 ```
 
-## Hermes API server (generation backend)
+## Claude Code CLI (generation backend)
 
-- Profile `~/.hermes/profiles/codecagent` (cloned from `rtlgateway`), `platforms.api_server` only,
-  port 8659, model name `codec-agent`, `platform_toolsets.api_server: []` (generation is one turn;
-  tools cost ~9.6k prompt tokens per call). Role prompt: the profile's `SOUL.md`.
-- Upstream LLM = `model.default` in that config.yaml (currently OpenRouter
-  `deepseek/deepseek-v4.1-flash`). Change it there and restart; `generate.py` records it per run.
-- Key: the profile `.env` `API_SERVER_KEY` (overrides config.yaml token) = repo `.env`
-  `HERMES_API_KEY`. Both git-ignored; never print or commit them.
-- Restarting with `--replace` drains in-flight work: requests get 503 `gateway_draining` until the
-  old process exits. Upstream failures come back as HTTP 200 with `finish_reason: error` —
-  `hermes_client` raises on those (seen: openai-codex 429 quota).
+- `pipeline/llm.py` configures `pipeline/claude_code.py`, which runs `claude -p`: no tools, no session,
+  isolated from the user's settings, hooks, plugins and MCP servers. Role prompt: `llm.SYSTEM`.
+- `.env` or environment: `CLAUDE_CODE_COMMAND` (default `claude`), `CLAUDE_CODE_MODEL` (empty = CLI
+  default), `CLAUDE_CODE_TIMEOUT` (600 s). The login is the CLI's own; there is no key here.
+- `pipeline/claude_code.py` is shared verbatim with sibling repos; put codec-agent specifics in `llm.py`.
+- A run records `generator` and the `model` from the reply's `modelUsage` (`null` if no call was
+  answered); `requested_model` is only what was configured.
+- Until December 2026 the generator was a Hermes agent server. `runs/*.json` without `generator` and
+  `generated/g711/hermes/` are its output: evidence, never edited or added to. Promote reviewed Claude
+  Code artifacts to `generated/g711/claude-code/`.
+- `/health` keeps `hermes` and `hermes_model` as compatibility aliases of `claude_code`.
 
 ## Rules learned the hard way (each one bit during Phase 0)
 
@@ -125,7 +125,7 @@ scripts/workbench.sh                   # http://127.0.0.1:8013
   (`iverilog -s <tb> -s wave_dump`) so no testbench is ever edited to get a waveform.
 - **Parse the field you mean.** `t=(\d+)` matched the `t=` inside `got=0001`; anchor trailing fields.
 - **Long generations need a long client timeout.** With the strengthened testbench contract
-  deepseek took 13 minutes for one reply; `HERMES_TIMEOUT` (repo `.env`, default 600 s) is the
+  deepseek took 13 minutes for one reply; `CLAUDE_CODE_TIMEOUT` (repo `.env`, default 600 s) is the
   limit, and a timeout is reported as `ERRORED`, not as a bad testbench.
 - **The generation prompt must never contain the committed implementation** (only requirements,
   port contract, conventions); `tests/test_generate.py` enforces it, or PROVEN means copying.

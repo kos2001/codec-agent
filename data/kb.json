@@ -287,10 +287,10 @@
       "stage": "rule",
       "symptom": "Long generations need a long client timeout",
       "root_cause": "known pitfall in this repository",
-      "resolution": "**Long generations need a long client timeout.** With the strengthened testbench contract deepseek took 13 minutes for one reply; `HERMES_TIMEOUT` (repo `.env`, default 600 s) is the limit, and a timeout is reported as `ERRORED`, not as a bad testbench.",
+      "resolution": "**Long generations need a long client timeout.** With the strengthened testbench contract deepseek took 13 minutes for one reply; `CLAUDE_CODE_TIMEOUT` (repo `.env`, default 600 s) is the limit, and a timeout is reported as `ERRORED`, not as a bad testbench.",
       "source": "CLAUDE.md",
       "entities": [],
-      "content_hash": "536ab2d62a0a"
+      "content_hash": "b16897f3a76a"
     },
     {
       "key": "rule-22",
