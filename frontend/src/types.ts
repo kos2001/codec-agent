@@ -3,13 +3,14 @@
 export type StageStatus = 'pass' | 'fail' | 'skip'
 export type Verdict = 'PROVEN' | 'REJECTED' | 'INCONCLUSIVE'
 
-export interface HermesHealth {
-  base_url: string
-  model: string
-  key_configured: boolean
-  health?: { status: string; platform: string; version: string }
-  models?: string[]
-  model_available?: boolean
+export interface ClaudeCodeHealth {
+  command: string
+  /** The executable exists. Its login is only exercised by a real call. */
+  available: boolean
+  /** CLAUDE_CODE_MODEL; null means the CLI's default. Runs record the model actually used. */
+  model: string | null
+  timeout_s: number
+  login_checked: boolean
   error?: string
 }
 
@@ -18,8 +19,7 @@ export interface Health {
   tools: Record<string, boolean>
   stl_built: boolean
   spec_pdf: boolean
-  hermes: HermesHealth
-  hermes_model: string | null
+  claude_code: ClaudeCodeHealth
 }
 
 export interface ModuleInfo {
@@ -123,8 +123,10 @@ export interface GenerateRun {
   outcome: 'PROVEN' | 'EXHAUSTED' | 'ERRORED'
   iterations: number
   max_iters: number
-  model: string
-  server: string
+  model: string | null
+  /** Absent on archives from before Claude Code (Hermes produced those). */
+  generator?: string
+  server: string | null
   proven_candidate: string | null
   equivalent_to_baseline: boolean | null
   attempts: Attempt[]
@@ -143,7 +145,8 @@ export interface GenerateRunSummary {
   outcome: GenerateRun['outcome'] | 'ACCEPTED' | 'WEAK'
   iterations: number
   equivalent_to_baseline: boolean | null
-  model: string
+  generator: string
+  model: string | null
 }
 
 export interface Job<T = unknown> {
@@ -194,7 +197,8 @@ export interface TbRun {
   iterations: number
   max_iters: number
   min_kill_pct: number
-  model: string
+  model: string | null
+  generator?: string
   testbench: string | null
   kill_pct: number | null
   attempts: TbAttempt[]

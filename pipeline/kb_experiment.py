@@ -29,7 +29,8 @@ import gate  # noqa: E402
 import generate as gen  # noqa: E402
 import generate_tb as gtb  # noqa: E402
 import kb as kbmod  # noqa: E402
-from hermes_client import HermesClient, HermesError, upstream_model  # noqa: E402
+import llm  # noqa: E402
+from claude_code import ClaudeCode, ClaudeCodeError  # noqa: E402
 
 BUILD = gate.ROOT / "build" / "kb_experiment"
 
@@ -59,7 +60,7 @@ def _kb_without(run_id: str) -> kbmod.KB:
     return kbmod.KB(cases)
 
 
-def run_one(fx: dict, arm: str, client: HermesClient, work: Path) -> dict:
+def run_one(fx: dict, arm: str, client: ClaudeCode, work: Path) -> dict:
     code = (gate.ROOT / fx["path"]).read_text()
     if fx["kind"] == "rtl":
         prompt = gen.build_repair_prompt(fx["module"], code, fx["evidence"], 1)
@@ -72,8 +73,8 @@ def run_one(fx: dict, arm: str, client: HermesClient, work: Path) -> dict:
             prompt = f"{ctx}\n\n---\n\n{prompt}"
     t0 = time.time()
     try:
-        reply = client.chat(prompt)
-    except HermesError as exc:
+        reply = client.run(prompt, system=llm.SYSTEM)
+    except ClaudeCodeError as exc:
         return {"arm": arm, "id": fx["id"], "error": str(exc), "repaired": False, "citations": cites}
     took = time.time() - t0
 
@@ -82,7 +83,7 @@ def run_one(fx: dict, arm: str, client: HermesClient, work: Path) -> dict:
         new = gen.extract_module(reply.content, fx["module"])
         if not new:
             return {"arm": arm, "id": fx["id"], "repaired": False, "reason": "no module in reply",
-                    "citations": cites, "llm_s": round(took, 1), "usage": reply.usage}
+                    "citations": cites, "llm_s": round(took, 1), **llm.call_record(reply)}
         cand = work / "rtl"
         cand.mkdir(exist_ok=True)
         for m in gate.MODULES:
@@ -96,7 +97,7 @@ def run_one(fx: dict, arm: str, client: HermesClient, work: Path) -> dict:
         new = gtb.extract_tb(reply.content, fx["module"])
         if not new:
             return {"arm": arm, "id": fx["id"], "repaired": False, "reason": "no testbench in reply",
-                    "citations": cites, "llm_s": round(took, 1), "usage": reply.usage}
+                    "citations": cites, "llm_s": round(took, 1), **llm.call_record(reply)}
         tbf = work / f"tb_{fx['module']}.sv"
         tbf.write_text(new)
         res = gtb.check(tbf, fx["module"], work / "check", 90.0)
@@ -106,7 +107,7 @@ def run_one(fx: dict, arm: str, client: HermesClient, work: Path) -> dict:
     shutil.rmtree(work / "gate", ignore_errors=True)
     return {"arm": arm, "id": fx["id"], "kind": fx["kind"], "module": fx["module"],
             "stage": fx["stage"], "repaired": ok, "detail": detail, "citations": cites,
-            "llm_s": round(took, 1), "usage": reply.usage}
+            "llm_s": round(took, 1), **llm.call_record(reply)}
 
 
 def main() -> int:
@@ -136,7 +137,7 @@ def main() -> int:
         return 0
 
     arms = ["nokb", "kb"] if a.arms == "both" else [a.arms]
-    client = HermesClient(name="kb-experiment")
+    client = llm.client()
     rows: List[dict] = []
     for rep in range(a.repeats):
         for f in fx:
@@ -156,7 +157,7 @@ def main() -> int:
         summary[arm] = {"n": len(rs), "repaired": sum(r["repaired"] for r in rs),
                         "rate": round(sum(r["repaired"] for r in rs) / len(rs), 3) if rs else None,
                         "with_citations": sum(bool(r.get("citations")) for r in rs)}
-    out = {"model": upstream_model(), "fixtures": len(fx), "repeats": a.repeats,
+    out = {**llm.provenance(client, rows), "fixtures": len(fx), "repeats": a.repeats,
            "summary": summary, "rows": rows,
            "note": "Each fixture's own run is excluded from the KB, so any hit comes from a "
                    "different failure. Judged by gate.prove / generate_tb.check, not by the model."}

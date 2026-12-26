@@ -121,8 +121,8 @@ function Workbench() {
         if (miss.length) log.warn('TOOLS', `missing: ${miss.join(', ')} — the dependent stages will skip`)
         else log.info('TOOLS', 'verilator, iverilog, yosys, sby, z3 available')
         if (!h.stl_built) log.warn('STL', 'third_party/stl not built: STL-backed tests skip')
-        if (h.hermes.model_available) log.info('HERMES', `${h.hermes.base_url} serving ${h.hermes.model} → ${h.hermes_model}`)
-        else log.warn('HERMES', `not ready: ${h.hermes.error ?? 'model not listed'}`)
+        if (h.claude_code.available) log.info('CLAUDE', `${h.claude_code.command} found (login not checked), model ${h.claude_code.model ?? 'CLI default'}`)
+        else log.warn('CLAUDE', h.claude_code.error ?? 'claude CLI not found')
       }).catch(() => { setHealth(null); log.error('CONN', 'api-server unreachable on /api/health') }),
       api.design().then((d) => setModules(d.modules)).catch(() => {}),
       api.requirements().then((r) => {
@@ -215,7 +215,7 @@ function Workbench() {
     setView(v as View)
   }
 
-  const hermesReady = !!health?.hermes.model_available
+  const cliFound = !!health?.claude_code.available
 
   return (
     <div className="workbench" ref={shellRef}>
@@ -241,7 +241,7 @@ function Workbench() {
         <Menu label="Run">
           <MenuItem onClick={runGate} disabled={!!busy}>{t('Run gate')}</MenuItem>
           <MenuItem onClick={runTests} disabled={!!busy}>{t('Run L0 tests')}</MenuItem>
-          <MenuItem onClick={() => setView('generate')}>{t('Generate with Hermes…')}</MenuItem>
+          <MenuItem onClick={() => setView('generate')}>{t('Generate with Claude Code…')}</MenuItem>
           <MenuItem onClick={runMutation} disabled={!!busy}>{t('Mutation campaign…')}</MenuItem>
         </Menu>
         <Menu label="Help">
@@ -276,8 +276,8 @@ function Workbench() {
             <span key={k} className={`pill ${ok ? 'pill-ok' : 'pill-warn'}`}>{k}</span>
           ))}
           <span className={`pill ${health?.stl_built ? 'pill-ok' : 'pill-warn'}`}>STL</span>
-          <span className={`pill ${hermesReady ? 'pill-ok' : 'pill-warn'}`} title={health?.hermes.base_url}>
-            hermes {hermesReady ? health?.hermes_model ?? 'ready' : 'not ready'}
+          <span className={`pill ${cliFound ? 'pill-ok' : 'pill-warn'}`} title={cliFound ? 'executable found; login is not checked' : health?.claude_code.error}>
+            claude {cliFound ? health?.claude_code.model ?? '' : 'not found'}
           </span>
         </div>
       </div>
@@ -333,7 +333,7 @@ function Workbench() {
         <span className="sb-item">{t('gate')}: <b className={gate?.verdict === 'PROVEN' ? 'sb-ok' : 'sb-fail'}>{gate?.verdict ?? '—'}</b></span>
         <span className="sb-item">mutants: <b>{mutation ? `${mutation.caught}/${mutation.total - mutation.equivalent}` : '—'}</b></span>
         <span className="sb-item">gen runs: <b>{runs.length}</b></span>
-        <span className="sb-item">{t('model')}: <b>{health?.hermes_model ?? '—'}</b></span>
+        <span className="sb-item">{t('model')}: <b>{health ? health.claude_code.model ?? 'CLI default' : '—'}</b></span>
         <span className="sb-spacer" />
         {busy && <span className="sb-item sb-busy"><i className="spinner" />{busy}…</span>}
         <span className="sb-item muted">{updatedAt ? `${t('updated')} ${updatedAt.toLocaleTimeString()}` : t('loading…')}</span>

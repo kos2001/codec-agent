@@ -39,22 +39,35 @@ working notes and hard-won rules: [`CLAUDE.md`](CLAUDE.md)
 
 Verification approach and workbench UI adapted from [hls-rtl](https://github.com/kos2001/hls-rtl).
 
-## Generation (Hermes) and workbench
+## Generation (Claude Code) and workbench
 
-RTL generation goes through a local **Hermes Agent API server** (OpenAI-compatible, profile
-`codecagent`, port 8659, upstream LLM configurable — currently `deepseek/deepseek-v4.1-flash`).
+RTL generation runs the **Claude Code CLI** (`claude -p`) directly. **Prompts — requirements, port
+contract, rejected candidates and gate evidence — are sent to Anthropic's model through the locally
+logged-in `claude` CLI**, on that login's account. Calls get no tools and are stateless.
 `pipeline/generate.py` sends requirements + the port contract (never the committed RTL), gates
 every candidate, and feeds the gate's failure evidence back for repair.
 
+`claude` uses its own login (`claude auth login`). An `ANTHROPIC_API_KEY` in the environment is not passed to it, so a stale key cannot break calls; set `CLAUDE_CODE_USE_API_KEY=1` in the process environment to bill that key instead.
+
 ```sh
-scripts/hermes_server.sh start                       # needs a hermes profile named codecagent
-printf 'HERMES_API_KEY=...\n' > .env                  # that profile's API_SERVER_KEY
-python3 pipeline/generate.py --health
+python3 pipeline/generate.py --health                    # the executable exists; does not test the login
 python3 pipeline/generate.py --module g711_ulaw_enc
-python3 pipeline/generate_tb.py --module g711_ulaw_enc   # Hermes testbench, judged by soundness + mutant kill rate
+python3 pipeline/generate_tb.py --module g711_ulaw_enc   # testbench, judged by soundness + mutant kill rate
 python3 pipeline/waves.py --test L1_ulaw_enc             # VCD of a testbench run (also in the Waveform tab)
 .venv/bin/pip install fastapi uvicorn && scripts/workbench.sh   # http://127.0.0.1:8013
 ```
+
+Optional settings, from the environment or a git-ignored `.env`:
+
+| variable | default | |
+|---|---|---|
+| `CLAUDE_CODE_COMMAND` | `claude` | name on `PATH`, or an absolute path |
+| `CLAUDE_CODE_MODEL` | empty | empty = the CLI's default model |
+| `CLAUDE_CODE_TIMEOUT` | `600` | seconds per call |
+
+Each run in `runs/` records `generator: claude-code` and the model the CLI reported using. Runs without
+a `generator` field, and `generated/g711/hermes/`, are earlier results from a Hermes agent server with
+`deepseek-v4.1-flash`, kept unchanged.
 
 ## Run
 

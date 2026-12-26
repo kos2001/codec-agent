@@ -89,7 +89,8 @@ function Body({ sel, gate, onOpen }: { sel: NavSelection; gate: Proof | null; on
         <Row k="outcome" v={<span className={`badge badge-${r.outcome === 'PROVEN' ? 'pass' : 'fail'}`}>{r.outcome}</span>} mono={false} />
         <Row k="iterations" v={r.iterations} />
         <Row k="≡ baseline" v={r.equivalent_to_baseline == null ? '—' : String(r.equivalent_to_baseline)} />
-        <Row k="model" v={r.model} />
+        <Row k="generator" v={r.generator} />
+        <Row k="model" v={r.model ?? '—'} />
         <Row k="archive" v={`runs/${r.file}`} />
         <div className="prop-actions"><button className="tb-btn" onClick={() => onOpen('generate')}>open generate</button></div>
       </>

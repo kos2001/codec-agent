@@ -1,15 +1,15 @@
-"""Spec → RTL generation loop: Hermes proposes, the gate decides.
+"""Spec → RTL generation loop: Claude Code proposes, the gate decides.
 
 Adapted from hls-rtl api/improve.py::run_loop. For each target module:
 
-  requirements.yaml + port contract ──► Hermes (codec-agent API server)
+  requirements.yaml + port contract ──► Claude Code (`claude -p`, no tools)
                                                │ ```systemverilog
                                                ▼
                                  gate.prove(candidate)  — no LLM
                                    │ PROVEN            │ REJECTED
                                    ▼                   ▼
                                  stop        failure_evidence() + previous code
-                                                  ──► Hermes (repair), ≤ max_iters
+                                                  ──► Claude Code (repair), ≤ max_iters
 
 The generator never sees the baseline implementation — only the requirements, the
 port list and conventions — so a PROVEN result is genuine generation, not copying.
@@ -19,7 +19,7 @@ hand-written baseline (information only).
 Outcomes (never a bare boolean):
   PROVEN      a generated candidate passed every gating stage
   EXHAUSTED   the iteration budget ran out; every attempt and its evidence is kept
-  ERRORED     the API server failed (unreachable, auth, upstream quota)
+  ERRORED     the claude CLI failed (not installed, login, quota, timeout)
 
 Candidates are written under build/generate/<run>/ and are NOT applied to
 generated/g711/rtl — promote one by hand after review.
@@ -42,7 +42,8 @@ from typing import List, Optional
 
 sys.path.insert(0, str(Path(__file__).parent))
 import gate  # noqa: E402
-from hermes_client import HermesClient, HermesError, upstream_model  # noqa: E402
+import llm  # noqa: E402
+from claude_code import ClaudeCode, ClaudeCodeError  # noqa: E402
 
 REQS = gate.G711 / "requirements.yaml"
 BUILD = gate.ROOT / "build" / "generate"
@@ -161,8 +162,8 @@ def _evidence(proof: gate.Proof, build: Path, module: str, candidate: Optional[P
     return "\n".join(lines)[:4000]
 
 
-def run(module: str, *, max_iters: int = 3, client: Optional[HermesClient] = None) -> dict:
-    client = client or HermesClient(name=f"generate-{module}")
+def run(module: str, *, max_iters: int = 3, client: Optional[ClaudeCode] = None) -> dict:
+    client = client or llm.client()
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-{module}"
     run_dir = BUILD / run_id
     attempts: List[dict] = []
@@ -171,13 +172,13 @@ def run(module: str, *, max_iters: int = 3, client: Optional[HermesClient] = Non
 
     for i in range(1, max_iters + 1):
         try:
-            reply = client.chat(prompt)
-        except HermesError as exc:
+            reply = client.run(prompt, system=llm.SYSTEM)
+        except ClaudeCodeError as exc:
             attempts.append({"iteration": i, "error": str(exc)})
             outcome = "ERRORED"
             break
         code = extract_module(reply.content, module)
-        record = {"iteration": i, "usage": reply.usage, "llm_elapsed_s": round(reply.elapsed_s, 1)}
+        record = {"iteration": i, **llm.call_record(reply), "llm_elapsed_s": round(reply.elapsed_s, 1)}
         if code is None:
             record.update(error="no complete module in reply", reply_head=reply.content[:400])
             attempts.append(record)
@@ -206,8 +207,7 @@ def run(module: str, *, max_iters: int = 3, client: Optional[HermesClient] = Non
 
     result = {
         "run_id": run_id, "module": module, "outcome": outcome, "iterations": len(attempts),
-        "max_iters": max_iters, "model": upstream_model() or client.s.model, "server_model": client.s.model,
-        "server": client.s.base_url,
+        "max_iters": max_iters, **llm.provenance(client, attempts),
         "proven_candidate": proven["candidate"] if proven else None,
         "equivalent_to_baseline": proven["equivalent_to_baseline"] if proven else None,
         "attempts": attempts,
@@ -228,9 +228,9 @@ def main() -> int:
     ap.add_argument("--print-prompt", action="store_true")
     args = ap.parse_args()
     if args.health:
-        h = HermesClient().health()
+        h = llm.health()
         print(json.dumps(h, indent=2))
-        return 0 if h.get("model_available") else 1
+        return 0 if h["available"] else 1
     targets = list(gate.MODULES) if args.all else [args.module] if args.module else []
     if not targets:
         ap.error("pass --module, --all or --health")

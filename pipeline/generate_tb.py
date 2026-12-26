@@ -1,4 +1,4 @@
-"""Testbench generation: Hermes writes a self-checking testbench, tools judge the testbench.
+"""Testbench generation: Claude Code writes a self-checking testbench, tools judge the testbench.
 
 A generated testbench is itself an unverified claim, so it is checked twice:
 
@@ -18,7 +18,7 @@ Outcomes:
   WEAK        sound, but too few mutants killed or blind to a required fault class
               (repaired with behavioural hints — never with the RTL)
   EXHAUSTED   never became sound within the iteration budget
-  ERRORED     Hermes API failure
+  ERRORED     the claude CLI failed (not installed, login, quota, timeout)
 
 Usage:
   python pipeline/generate_tb.py --module g711_ulaw_enc [--max-iters 3] [--min-kill 90]
@@ -43,7 +43,8 @@ import gate  # noqa: E402
 import generate as gen  # noqa: E402
 import mutate  # noqa: E402
 import spec_model  # noqa: E402
-from hermes_client import HermesClient, HermesError, upstream_model  # noqa: E402
+import llm  # noqa: E402
+from claude_code import ClaudeCode, ClaudeCodeError  # noqa: E402
 
 BUILD = gate.ROOT / "build" / "generate_tb"
 SIM_TIMEOUT = 120
@@ -298,8 +299,8 @@ def weakness_evidence(k: dict, min_kill: float) -> str:
 
 
 def run(module: str, *, max_iters: int = 3, min_kill: float = 90.0,
-        client: Optional[HermesClient] = None) -> dict:
-    client = client or HermesClient(name=f"generate-tb-{module}")
+        client: Optional[ClaudeCode] = None) -> dict:
+    client = client or llm.client()
     run_id = f"{time.strftime('%Y%m%d-%H%M%S')}-tb-{module}"
     run_dir = BUILD / run_id
     attempts: List[dict] = []
@@ -308,13 +309,13 @@ def run(module: str, *, max_iters: int = 3, min_kill: float = 90.0,
 
     for i in range(1, max_iters + 1):
         try:
-            reply = client.chat(prompt)
-        except HermesError as exc:
+            reply = client.run(prompt, system=llm.SYSTEM)
+        except ClaudeCodeError as exc:
             attempts.append({"iteration": i, "error": str(exc)})
             outcome = "ERRORED"
             break
         code = extract_tb(reply.content, module)
-        rec = {"iteration": i, "usage": reply.usage, "llm_elapsed_s": round(reply.elapsed_s, 1)}
+        rec = {"iteration": i, **llm.call_record(reply), "llm_elapsed_s": round(reply.elapsed_s, 1)}
         if code is None:
             rec.update(error="no complete testbench module in reply", reply_head=reply.content[:400])
             attempts.append(rec)
@@ -341,7 +342,7 @@ def run(module: str, *, max_iters: int = 3, min_kill: float = 90.0,
 
     result = {"run_id": run_id, "module": module, "kind": "testbench", "outcome": outcome,
               "iterations": len(attempts), "max_iters": max_iters, "min_kill_pct": min_kill,
-              "model": upstream_model() or client.s.model, "server": client.s.base_url,
+              **llm.provenance(client, attempts),
               "testbench": accepted["testbench"] if accepted else None,
               "kill_pct": (accepted.get("kill") or {}).get("kill_pct") if accepted else None,
               "blind_classes": (accepted.get("kill") or {}).get("blind_classes") if accepted else None,

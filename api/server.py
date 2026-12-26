@@ -8,7 +8,7 @@ The SPA calls everything under `/api/*`; the prefix is stripped in-process so th
 same client works behind the Vite dev proxy and when this server serves
 `frontend/dist` directly.
 
-Long flows (generation through Hermes, the mutation campaign) run as background
+Long flows (generation through Claude Code, the mutation campaign) run as background
 jobs: POST returns a job id, GET /jobs/{id} polls it. The gate (~5 s) and the L0
 tests (<1 s) run inline.
 
@@ -39,8 +39,8 @@ import generate as gen  # noqa: E402
 import generate_tb  # noqa: E402
 import improve as improve_mod  # noqa: E402
 import kb as kb_mod  # noqa: E402
+import llm  # noqa: E402
 import waves  # noqa: E402
-from hermes_client import HermesClient, upstream_model  # noqa: E402
 
 app = FastAPI(title="codec-agent workbench", version="0.1.0")
 app.add_middleware(CORSMiddleware, allow_origins=["http://127.0.0.1:5175", "http://localhost:5175"],
@@ -125,14 +125,21 @@ def jobs() -> List[dict]:
 
 @app.get("/health")
 def health() -> dict:
-    h = HermesClient().health()
+    h = llm.health()
+    # Field names from when a Hermes server generated; kept so existing readers of this route
+    # still work. No key is configured here: the login is the CLI's own.
+    legacy = {"base_url": "", "model": h["model"] or "", "key_configured": False,
+              "model_available": h["available"]}
+    if "error" in h:
+        legacy["error"] = h["error"]
     return {
         "ok": True,
         "tools": {t: _tool(t) for t in ("verilator", "iverilog", "yosys", "sby", "z3")},
         "stl_built": (ROOT / "third_party/stl/build/bin/g711demo").exists(),
         "spec_pdf": (ROOT / "specs/g711/T-REC-G.711-198811-I-PDF-E.pdf").exists(),
-        "hermes": h,
-        "hermes_model": upstream_model(),
+        "claude_code": h,
+        "hermes": legacy,
+        "hermes_model": h["model"],
     }
 
 
@@ -290,7 +297,8 @@ def generate_runs() -> List[dict]:
                     "kind": d.get("kind", "rtl"), "kill_pct": d.get("kill_pct"),
                     "regate": (d.get("regate") or {}).get("verdict"),
                     "iterations": d["iterations"], "equivalent_to_baseline": d.get("equivalent_to_baseline"),
-                    "model": d.get("model")})
+                    # Archives without the field predate Claude Code: Hermes produced them.
+                    "generator": d.get("generator", "hermes"), "model": d.get("model")})
     return out
 
 
