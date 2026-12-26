@@ -1,12 +1,14 @@
 """Runs the Claude Code CLI (`claude -p`) directly as this app's LLM.
 
 Standard library only. Calls are isolated from the user's Claude Code settings, hooks, plugins and MCP
-servers, and get no tools unless the caller names them. Authentication is whatever `claude` itself uses.
+servers, and get no tools unless the caller names them. Authentication is the login of `claude` itself
+(`claude auth login`); API keys in the environment are not passed on unless CLAUDE_CODE_USE_API_KEY=1.
 """
 from __future__ import annotations
 
 import asyncio
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -19,6 +21,16 @@ from typing import Any
 
 class ClaudeCodeError(RuntimeError):
     pass
+
+
+def _environment() -> dict[str, str]:
+    """The CLI prefers an inherited API key to its own login, so a stale key would fail every call.
+
+    Keys are therefore withheld unless CLAUDE_CODE_USE_API_KEY=1.
+    """
+    if os.environ.get("CLAUDE_CODE_USE_API_KEY", "").strip().lower() in ("1", "true", "yes", "on"):
+        return dict(os.environ)
+    return {k: v for k, v in os.environ.items() if k not in ("ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN")}
 
 
 @dataclass(frozen=True)
@@ -79,7 +91,7 @@ class ClaudeCode:
             args += ["--model", self.model]
         try:
             return subprocess.run(args, input=prompt, capture_output=True, text=True, encoding="utf-8",
-                                  timeout=self.timeout, cwd=cwd)
+                                  timeout=self.timeout, cwd=cwd, env=_environment())
         except subprocess.TimeoutExpired as exc:
             raise ClaudeCodeError(f"claude did not answer within {self.timeout:g}s") from exc
         except OSError as exc:

@@ -47,6 +47,8 @@ logged-in `claude` CLI**, on that login's account. Calls get no tools and are st
 `pipeline/generate.py` sends requirements + the port contract (never the committed RTL), gates
 every candidate, and feeds the gate's failure evidence back for repair.
 
+`claude` uses its own login (`claude auth login`). An `ANTHROPIC_API_KEY` in the environment is not passed to it, so a stale key cannot break calls; set `CLAUDE_CODE_USE_API_KEY=1` in the process environment to bill that key instead.
+
 ```sh
 python3 pipeline/generate.py --health                    # the executable exists; does not test the login
 python3 pipeline/generate.py --module g711_ulaw_enc

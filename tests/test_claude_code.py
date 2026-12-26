@@ -23,7 +23,7 @@ def fake(tmp_path):
 import json, os, pathlib, sys, time
 root = pathlib.Path({str(tmp_path)!r}); argv = sys.argv[1:]
 with (root / "calls.jsonl").open("a") as log:
-    log.write(json.dumps({{"argv": argv, "stdin": sys.stdin.read(), "cwd": os.getcwd()}}) + "\\n")
+    log.write(json.dumps({{"argv": argv, "stdin": sys.stdin.read(), "cwd": os.getcwd(), "api_key": os.environ.get("ANTHROPIC_API_KEY")}}) + "\\n")
 known = root / "sessions"; known.mkdir(exist_ok=True)
 if "--resume" in argv and not (known / argv[argv.index("--resume") + 1]).exists():
     sys.exit("No conversation found with session ID: x")
@@ -41,6 +41,16 @@ sys.exit({exit_code})
 
 
 OK = {"is_error": False, "result": " hello ", "usage": {"output_tokens": 3}}
+
+
+def test_uses_the_cli_login_instead_of_an_inherited_api_key(fake, monkeypatch):
+    client = ClaudeCode(command=fake(OK))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "stale")
+    monkeypatch.delenv("CLAUDE_CODE_USE_API_KEY", raising=False)
+    client.run("hi")
+    monkeypatch.setenv("CLAUDE_CODE_USE_API_KEY", "1")
+    client.run("hi")
+    assert [c["api_key"] for c in fake.calls()] == [None, "stale"]
 
 
 def test_stateless_call_is_isolated_and_has_no_tools(fake):
